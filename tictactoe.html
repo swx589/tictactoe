@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>井字棋小游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft Yahei", sans-serif;
+        }
+        body {
+            background-color: #f0f4f8;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 30px;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color:#2c3e50;
+            margin-bottom:20px;
+        }
+        .select-area{
+            margin-bottom:20px;
+            text-align:center;
+        }
+        button {
+            padding:10px 18px;
+            margin: 5px;
+            border:none;
+            border-radius:8px;
+            cursor:pointer;
+            font-size:15px;
+            background:#3498db;
+            color:white;
+            transition:0.2s;
+        }
+        button:hover{
+            background:#2980b9;
+        }
+        button:disabled{
+            background:#bdc3c7;
+            cursor:not-allowed;
+        }
+        .board{
+            display:grid;
+            grid-template-columns: repeat(3, 100px);
+            gap:6px;
+            margin:20px auto;
+            width:fit-content;
+        }
+        .cell{
+            width:100px;
+            height:100px;
+            background:#ecf0f1;
+            border-radius:8px;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            font-size:42px;
+            font-weight:bold;
+            cursor:pointer;
+            user-select:none;
+        }
+        .cell:hover:not(.occupied){
+            background:#d0d7db;
+        }
+        .cell.occupied{
+            cursor:default;
+        }
+        .info{
+            text-align:center;
+            font-size:18px;
+            margin:15px 0;
+            min-height:24px;
+            color:#2c3e50;
+        }
+        .history-box{
+            margin-top:25px;
+            width:100%;
+            max-width:420px;
+        }
+        textarea{
+            width:100%;
+            height:140px;
+            padding:10px;
+            border:1px solid #ccc;
+            border-radius:8px;
+            resize:none;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>井字棋小游戏</h1>
+    <div class="select-area">
+        <p>请选择谁先手：</p>
+        <button id="playerFirstBtn">玩家先手 (X)</button>
+        <button id="aiFirstBtn">电脑先手 (O)</button>
+    </div>
+    <div class="info" id="msg">请选择先后手开始游戏</div>
+    <div class="board" id="board">
+        <div class="cell" data-index="0"></div>
+        <div class="cell" data-index="1"></div>
+        <div class="cell" data-index="2"></div>
+        <div class="cell" data-index="3"></div>
+        <div class="cell" data-index="4"></div>
+        <div class="cell" data-index="5"></div>
+        <div class="cell" data-index="6"></div>
+        <div class="cell" data-index="7"></div>
+        <div class="cell" data-index="8"></div>
+    </div>
+    <div class="select-area">
+        <button id="resetBtn" disabled>重置本局</button>
+        <button id="saveBtn" disabled>保存对局记录到文件</button>
+    </div>
+
+    <div class="history-box">
+        <p>对局历史记录：</p>
+        <textarea id="historyText" readonly placeholder="对局步骤会显示在这里"></textarea>
+    </div>
+</div>
+
+<script>
+    // 游戏状态
+    const cells = document.querySelectorAll('.cell');
+    const msgDom = document.getElementById('msg');
+    const playerFirstBtn = document.getElementById('playerFirstBtn');
+    const aiFirstBtn = document.getElementById('aiFirstBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const historyText = document.getElementById('historyText');
+
+    let board = Array(9).fill(null);
+    let isPlayerTurn = true;
+    let gameOver = true;
+    let playerSymbol = 'X';
+    let aiSymbol = 'O';
+    let historySteps = []; // 记录每一步
+
+    // 获胜组合
+    const winPatterns = [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+    ];
+
+    // 初始化棋盘点击
+    cells.forEach(cell=>{
+        cell.addEventListener('click',()=>{
+            const idx = Number(cell.dataset.index);
+            handlePlayerClick(idx);
+        })
+    })
+
+    // 选择玩家先手
+    playerFirstBtn.addEventListener('click',()=>{
+        startGame(true);
+    })
+    // 电脑先手
+    aiFirstBtn.addEventListener('click',()=>{
+        startGame(false);
+    })
+
+    resetBtn.addEventListener('click', resetGame);
+    saveBtn.addEventListener('click', saveRecordFile);
+
+    // 开始游戏
+    function startGame(playerGoFirst){
+        resetGame();
+        gameOver = false;
+        isPlayerTurn = playerGoFirst;
+        playerFirstBtn.disabled = true;
+        aiFirstBtn.disabled = true;
+        resetBtn.disabled = false;
+        saveBtn.disabled = false;
+        historySteps.push(`=====新对局开始，${playerGoFirst?"玩家先手":"电脑先手"} =====`);
+        renderHistory();
+
+        if(!isPlayerTurn){
+            msgDom.innerText = "电脑思考中...";
+            setTimeout(aiMove, 600);
+        }else{
+            msgDom.innerText = "轮到你落子(X)";
+        }
+    }
+
+    // 玩家点击格子
+    function handlePlayerClick(index){
+        if(gameOver || !isPlayerTurn || board[index]) return;
+        board[index] = playerSymbol;
+        cells[index].innerText = playerSymbol;
+        cells[index].classList.add('occupied');
+        historySteps.push(`玩家落子：位置${index+1}，符号${playerSymbol}`);
+        renderHistory();
+
+        const res = checkWinner();
+        if(res){
+            endGame(res);
+            return;
+        }
+        isPlayerTurn = false;
+        msgDom.innerText = "电脑思考中...";
+        setTimeout(aiMove,600);
+    }
+
+    // AI电脑落子（简单AI）
+    function aiMove(){
+        if(gameOver) return;
+        const empty = board.map((v,i)=> v===null ? i : null).filter(x=>x!==null);
+        //简单AI：优先赢，其次阻止玩家赢，否则随机
+        let pick = getAiBestMove(empty);
+        board[pick] = aiSymbol;
+        cells[pick].innerText = aiSymbol;
+        cells[pick].classList.add('occupied');
+        historySteps.push(`电脑落子：位置${pick+1}，符号${aiSymbol}`);
+        renderHistory();
+
+        const res = checkWinner();
+        if(res){
+            endGame(res);
+            return;
+        }
+        isPlayerTurn = true;
+        msgDom.innerText = "轮到你落子(X)";
+    }
+
+    function getAiBestMove(emptyList){
+        //尝试自己赢
+        for(let pos of emptyList){
+            let temp = [...board];
+            temp[pos]=aiSymbol;
+            if(testWin(temp, aiSymbol)) return pos;
+        }
+        //阻止玩家赢
+        for(let pos of emptyList){
+            let temp = [...board];
+            temp[pos]=playerSymbol;
+            if(testWin(temp, playerSymbol)) return pos;
+        }
+        //优先占中心
+        if(emptyList.includes(4)) return 4;
+        //随机
+        const r = Math.floor(Math.random()*emptyList.length);
+        return emptyList[r];
+    }
+
+    function testWin(b, sym){
+        return winPatterns.some(pat=>{
+            return pat.every(i=> b[i]===sym);
+        })
+    }
+
+    // 检查胜负
+    function checkWinner(){
+        for(let pat of winPatterns){
+            const [a,b,c] = pat;
+            if(board[a] && board[a]===board[b] && board[b]===board[c]){
+                return board[a]==playerSymbol ? "playerWin":"aiWin";
+            }
+        }
+        //平局
+        if(!board.includes(null)){
+            return "draw";
+        }
+        return null;
+    }
+
+    function endGame(result){
+        gameOver = true;
+        if(result === "playerWin"){
+            msgDom.innerText = "🎉恭喜，玩家获胜！";
+            historySteps.push("对局结果：玩家获胜");
+        }else if(result === "aiWin"){
+            msgDom.innerText = "💻电脑获胜！";
+            historySteps.push("对局结果：电脑获胜");
+        }else if(result === "draw"){
+            msgDom.innerText = "🤝平局！";
+            historySteps.push("对局结果：平局");
+        }
+        historySteps.push("\n");
+        renderHistory();
+    }
+
+    function resetGame(){
+        board.fill(null);
+        gameOver = true;
+        isPlayerTurn = true;
+        cells.forEach(cell=>{
+            cell.innerText = "";
+            cell.classList.remove('occupied');
+        })
+        msgDom.innerText = "请选择先后手开始游戏";
+        playerFirstBtn.disabled = false;
+        aiFirstBtn.disabled = false;
+        resetBtn.disabled = true;
+        saveBtn.disabled = true;
+    }
+
+    function renderHistory(){
+        historyText.value = historySteps.join("\n");
+    }
+
+    //保存记录下载文件
+    function saveRecordFile(){
+        const text = historySteps.join("\n");
+        const blob = new Blob([text], {type:"text/plain"});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `井字棋对局记录_${new Date().toLocaleString()}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    }
+</script>
+</body>
+</html>
